@@ -74,6 +74,14 @@ jobs:
       - name: Derive tags from branch (patches/v1.0.0 -> v1.0.0-pN)
         run: |
           BASE="${GITHUB_REF_NAME#patches/}"
+          OWNER_LC="$(echo "${GITHUB_REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')"
+          echo "BASE_TAG=${BASE}" >> "${GITHUB_ENV}"
+          echo "IMAGE_TAG=${BASE}-p${GITHUB_RUN_NUMBER}" >> "${GITHUB_ENV}"
+          echo "IMAGE_REPO=ghcr.io/${OWNER_LC}/ragflow" >> "${GITHUB_ENV}"
+
+      - name: Derive tags from branch (patches/v1.0.0 -> v1.0.0-pN)
+        run: |
+          BASE="${GITHUB_REF_NAME#patches/}"
           echo "BASE_TAG=${BASE}" >> "${GITHUB_ENV}"
           echo "IMAGE_TAG=${BASE}-p${GITHUB_RUN_NUMBER}" >> "${GITHUB_ENV}"
 
@@ -102,4 +110,4 @@ jobs:
           push: true
           provenance: false
           sbom: false
-          tags: ghcr.io/${{ github.repository_owner }}/ragflow:${{ env.IMAGE_TAG }}
+          tags: ${{ env.IMAGE_REPO }}:${{ env.IMAGE_TAG }}
