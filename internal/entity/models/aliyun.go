@@ -346,7 +346,11 @@ type aliyunNativeEmbedResponse struct {
 			// TextIndex is a pointer so an absent/null key is distinguishable
 			// from index 0: Python does embds[e["text_index"]] and raises
 			// KeyError when the key is missing (wrapped into EmbeddingError).
-			TextIndex *int      `json:"text_index"`
+			TextIndex *int `json:"text_index"`
+			// Aliyun renamed text_index to index on this API for some models
+			// (first seen 2026-12-17 on qwen3.7-text-embedding-flash); the
+			// renamed field is parsed as a fallback for the old name.
+			Index     *int      `json:"index"`
 			Embedding []float64 `json:"embedding"`
 		} `json:"embeddings"`
 	} `json:"output"`
@@ -432,15 +436,23 @@ func (a *AliyunModel) embedNative(ctx context.Context, root, modelName string, r
 		// of range in either direction raises.
 		embds := make([]EmbeddingData, len(parsed.Output.Embeddings))
 		for _, item := range parsed.Output.Embeddings {
-			if item.TextIndex == nil {
+			// Prefer the classic text_index; fall back to the renamed index
+			// field (Aliyun renamed it for some models, first seen 2026-12-17
+			// on qwen3.7-text-embedding-flash). A response missing BOTH is
+			// still malformed and rejected, like the old strict check.
+			textIndex := item.TextIndex
+			if textIndex == nil {
+				textIndex = item.Index
+			}
+			if textIndex == nil {
 				return nil, fmt.Errorf("aliyun native embeddings response item missing text_index")
 			}
-			idx := *item.TextIndex
+			idx := *textIndex
 			if idx < 0 {
 				idx += len(embds)
 			}
 			if idx < 0 || idx >= len(embds) {
-				return nil, fmt.Errorf("aliyun native embeddings response index %d out of range for %d embeddings", *item.TextIndex, len(embds))
+				return nil, fmt.Errorf("aliyun native embeddings response index %d out of range for %d embeddings", *textIndex, len(embds))
 			}
 			embds[idx] = EmbeddingData{
 				Embedding: item.Embedding,

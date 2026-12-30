@@ -780,6 +780,73 @@ func TestAliyunEmbedNativePlacesVectorsByTextIndex(t *testing.T) {
 	}
 }
 
+// TestAliyunEmbedNativeFallsBackToIndexKey pins compatibility with the renamed
+// response field: since 2026-12-17 Aliyun's native embeddings API returns
+// "index" instead of "text_index" for some models (first seen on
+// qwen3.7-text-embedding-flash), so a response carrying only the renamed field
+// must parse exactly like the old shape — vectors placed by reported position.
+func TestAliyunEmbedNativeFallsBackToIndexKey(t *testing.T) {
+	withSSRFBypass(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		// Renamed field only, deliberately reversed like the text_index test.
+		_, _ = w.Write([]byte(`{"output":{"embeddings":[` +
+			`{"index":3,"embedding":[3]},` +
+			`{"index":2,"embedding":[2]},` +
+			`{"index":1,"embedding":[1]},` +
+			`{"index":0,"embedding":[0]}` +
+			`]},"usage":{"total_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	m := NewAliyunModel(map[string]string{"default": srv.URL}, URLSuffix{Embedding: "embeddings"})
+	apiKey := "test-key"
+	got, err := m.embedNative(t.Context(), srv.URL, "text-embedding-v4",
+		EmbedRequest{Texts: []string{"a", "b", "c", "d"}}, &APIConfig{ApiKey: &apiKey}, nil)
+	if err != nil {
+		t.Fatalf("embedNative: %v", err)
+	}
+	if len(got) != 4 {
+		t.Fatalf("len = %d, want 4", len(got))
+	}
+	for i, e := range got {
+		if e.Index != i || len(e.Embedding) != 1 || e.Embedding[0] != float64(i) {
+			t.Errorf("got[%d] = {index:%d vec:%v}, want {index:%d vec:[%d]}", i, e.Index, e.Embedding, i, i)
+		}
+	}
+}
+
+// TestAliyunEmbedNativeIndexKeyNegativeCountsFromEnd pins that the renamed
+// field keeps Python list-assignment semantics: index -1 fills the last slot.
+func TestAliyunEmbedNativeIndexKeyNegativeCountsFromEnd(t *testing.T) {
+	withSSRFBypass(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"output":{"embeddings":[` +
+			`{"index":0,"embedding":[0]},` +
+			`{"index":-1,"embedding":[2]}` +
+			`]},"usage":{"total_tokens":1}}`))
+	}))
+	defer srv.Close()
+
+	m := NewAliyunModel(map[string]string{"default": srv.URL}, URLSuffix{Embedding: "embeddings"})
+	apiKey := "test-key"
+	got, err := m.embedNative(t.Context(), srv.URL, "text-embedding-v4",
+		EmbedRequest{Texts: []string{"a", "b"}}, &APIConfig{ApiKey: &apiKey}, nil)
+	if err != nil {
+		t.Fatalf("embedNative: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("len = %d, want 2", len(got))
+	}
+	if len(got[0].Embedding) != 1 || got[0].Embedding[0] != 0 {
+		t.Errorf("got[0] = %v, want [0]", got[0].Embedding)
+	}
+	if len(got[1].Embedding) != 1 || got[1].Embedding[0] != 2 {
+		t.Errorf("got[1] = %v, want the last slot filled via index -1", got[1].Embedding)
+	}
+}
+
 // TestAliyunEmbedNativeDuplicateIndexLastWins pins Python QWenEmbed.encode's
 // "embds[e['text_index']] = e['embedding']": a repeated text_index overwrites
 // the earlier vector and the slot left unfilled stays empty — no error.
