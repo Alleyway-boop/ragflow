@@ -31,6 +31,26 @@ jobs:
           curl -fsSL -o deps/cl100k_base.tiktoken \
             https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken
 
+      - name: Restore native libs cache
+        id: nativelibs
+        uses: actions/cache/restore@v4
+        with:
+          path: /github/home/ragflow-native-libs
+          key: ragflow-native-libs-${{ hashFiles('tools/scripts/download_dev_deps.py') }}
+
+      - name: Download native static libs
+        if: steps.nativelibs.outputs.cache-hit != 'true'
+        run: |
+          command -v uv >/dev/null 2>&1 || { python3 -m pip install --quiet uv || pip3 install --quiet uv; }
+          uv run tools/scripts/download_dev_deps.py
+
+      - name: Save native libs cache
+        if: steps.nativelibs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /github/home/ragflow-native-libs
+          key: ragflow-native-libs-${{ hashFiles('tools/scripts/download_dev_deps.py') }}
+
       - name: Build tokenizer and Go binary
         run: |
           ./build.sh --cpp
