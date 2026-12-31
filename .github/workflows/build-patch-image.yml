@@ -92,7 +92,7 @@ jobs:
 
       - name: Write derived Dockerfile
         run: |
-          printf 'FROM docker.io/infiniflow/ragflow:%s\nCOPY ragflow_server /ragflow/bin/ragflow_server\n' \
+          printf 'FROM docker.io/infiniflow/ragflow:%s\nCOPY --chmod=755 ragflow_server /ragflow/bin/ragflow_server\n' \
             "${BASE_TAG}" > Dockerfile.derived
 
       - name: Login to ghcr.io
